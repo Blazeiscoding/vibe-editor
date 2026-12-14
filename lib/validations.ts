@@ -67,6 +67,14 @@ export const idParamSchema = z.object({
 
 export type IdParam = z.infer<typeof idParamSchema>;
 
+/**
+ * Schema for starring/unstarring a project (POST /api/dashboard/star)
+ */
+export const toggleStarSchema = z.object({
+  playgroundId: z.string().min(1, "playgroundId is required"),
+  isMarked: z.boolean(),
+});
+
 // ============================================
 // GitHub Schemas
 // ============================================

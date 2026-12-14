@@ -1,33 +1,32 @@
-import {
-  readTemplateStructureFromJson,
-  saveTemplateStructureToJson,
-} from "@/features/playground/libs/path-to-json";
+import { auth } from "@/auth";
+import { scanTemplateDirectory } from "@/features/playground/libs/path-to-json";
 import { db } from "@/lib/db";
+import { rateLimit, rateLimitPresets } from "@/lib/rate-limit";
 import { templatePaths } from "@/lib/template";
 import { idParamSchema, validateParams } from "@/lib/validations";
 import path from "path";
-import fs from "fs/promises";
 import { NextRequest } from "next/server";
 import { createLogger } from "@/lib/logger";
 
 const logger = createLogger("Template");
 
-// Helper function to ensure valid JSON
-function validateJsonStructure(data: unknown): boolean {
-  try {
-    JSON.parse(JSON.stringify(data)); // Ensures it's serializable
-    return true;
-  } catch (error) {
-    logger.error("Invalid JSON structure", { error });
-    return false;
-  }
-}
-
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  const rateLimitResult = rateLimit(request, rateLimitPresets.default);
+  if (!rateLimitResult.allowed) {
+    return rateLimitResult.response;
+  }
+
   try {
+    const session = await auth.api.getSession({
+      headers: request.headers as unknown as Headers,
+    });
+    if (!session?.user?.id) {
+      return Response.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
     // Validate route params
     const resolvedParams = await params;
     const paramsValidation = validateParams(resolvedParams, idParamSchema);
@@ -36,16 +35,16 @@ export async function GET(
     }
     const { id } = paramsValidation.data;
 
-    // Find playground in database
+    // Only the owner can load a playground's template
     const playground = await db.playground.findUnique({
-      where: { id },
+      where: { id, userId: session.user.id },
+      select: { template: true },
     });
 
     if (!playground) {
       return Response.json({ error: "Playground not found" }, { status: 404 });
     }
 
-    // Get template path
     const templateKey = playground.template as keyof typeof templatePaths;
     const templatePath = templatePaths[templateKey];
 
@@ -53,31 +52,12 @@ export async function GET(
       return Response.json({ error: "Invalid template" }, { status: 404 });
     }
 
-    // Generate template structure
+    // Scan the starter directly into memory. The deployment filesystem is
+    // read-only on serverless hosts, so no temp files are written.
     const inputPath = path.join(process.cwd(), templatePath);
-    const outputFile = path.join(process.cwd(), `output/${templateKey}.json`);
+    const templateJson = await scanTemplateDirectory(inputPath);
 
-    logger.debug("Generating template structure", { inputPath, outputFile });
-
-    // Save and read the template structure
-    await saveTemplateStructureToJson(inputPath, outputFile);
-    const result = await readTemplateStructureFromJson(outputFile);
-
-    // Validate the JSON structure before saving
-    if (!validateJsonStructure(result.items)) {
-      return Response.json(
-        { error: "Invalid JSON structure" },
-        { status: 500 }
-      );
-    }
-
-    // Cleanup temp file
-    await fs.unlink(outputFile);
-
-    return Response.json(
-      { success: true, templateJson: result },
-      { status: 200 }
-    );
+    return Response.json({ success: true, templateJson }, { status: 200 });
   } catch (error) {
     logger.error("Error generating template JSON", { error });
     return Response.json(

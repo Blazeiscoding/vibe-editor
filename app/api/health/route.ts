@@ -19,14 +19,13 @@ export async function GET() {
       { status: 200 }
     );
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Unknown database error";
+    // Log details server-side only; this endpoint is public
+    console.error("Health check: database ping failed", error);
 
     return NextResponse.json(
       {
         status: "error",
         db: "disconnected",
-        error: message,
         timestamp,
       },
       { status: 503 }

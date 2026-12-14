@@ -24,6 +24,9 @@ interface NpmSearchResult {
   }>;
 }
 
+const MAX_RESULTS = 25;
+const MAX_QUERY_LENGTH = 214; // npm package name limit
+
 /**
  * GET /api/npm/search - Search npm packages
  */
@@ -35,11 +38,17 @@ export async function GET(request: NextRequest) {
 
   try {
     const { searchParams } = new URL(request.url);
-    const query = searchParams.get("q");
-    const limit = parseInt(searchParams.get("limit") || "10", 10);
+    const query = searchParams.get("q")?.trim();
+    const parsedLimit = parseInt(searchParams.get("limit") || "10", 10);
+    const limit = Number.isNaN(parsedLimit)
+      ? 10
+      : Math.min(Math.max(parsedLimit, 1), MAX_RESULTS);
 
-    if (!query || query.length < 1) {
+    if (!query) {
       return Response.json({ packages: [] });
+    }
+    if (query.length > MAX_QUERY_LENGTH) {
+      return Response.json({ error: "Query too long" }, { status: 400 });
     }
 
     // Search npm registry

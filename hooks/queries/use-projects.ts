@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import type { Project } from "@/features/dashboard/types";
 
@@ -33,6 +34,7 @@ interface MutationContext {
 
 export function useUpdateProjectMutation() {
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   return useMutation<
     { success: boolean },
@@ -90,6 +92,8 @@ export function useUpdateProjectMutation() {
     onSettled: () => {
       // Refetch to ensure data consistency
       queryClient.invalidateQueries({ queryKey: projectKeys.all });
+      // The dashboard list is server-rendered; re-fetch it from the server
+      router.refresh();
     },
   });
 }
@@ -100,6 +104,7 @@ export function useUpdateProjectMutation() {
 
 export function useDeleteProjectMutation() {
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   return useMutation<
     { success: boolean },
@@ -147,6 +152,8 @@ export function useDeleteProjectMutation() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all });
+      // The dashboard list is server-rendered; re-fetch it from the server
+      router.refresh();
     },
   });
 }
@@ -157,6 +164,7 @@ export function useDeleteProjectMutation() {
 
 export function useDuplicateProjectMutation() {
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   return useMutation<{ success: boolean }, Error, { id: string }>({
     mutationFn: async ({ id }) => {
@@ -180,6 +188,8 @@ export function useDuplicateProjectMutation() {
     onSettled: () => {
       // Refetch projects list to get the new duplicate
       queryClient.invalidateQueries({ queryKey: projectKeys.all });
+      // The dashboard list is server-rendered; re-fetch it from the server
+      router.refresh();
     },
   });
 }
@@ -190,6 +200,7 @@ export function useDuplicateProjectMutation() {
 
 export function useToggleStarMutation() {
   const queryClient = useQueryClient();
+  const router = useRouter();
 
   return useMutation<
     { success: boolean; isMarked: boolean },
@@ -240,6 +251,8 @@ export function useToggleStarMutation() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: projectKeys.all });
+      // The dashboard list is server-rendered; re-fetch it from the server
+      router.refresh();
     },
   });
 }

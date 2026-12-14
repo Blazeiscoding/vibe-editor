@@ -9,6 +9,18 @@ const configuredCorsOrigin =
   (process.env.NODE_ENV === "development" ? "http://localhost:3000" : "");
 
 const nextConfig: NextConfig = {
+  // The template route reads starter files at runtime with a computed path,
+  // which file tracing can't see. Ship the starters it serves explicitly.
+  outputFileTracingIncludes: {
+    "/api/template/[id]": [
+      "./vibecode-starters/react-ts/**/*",
+      "./vibecode-starters/nextjs/**/*",
+      "./vibecode-starters/express-simple/**/*",
+      "./vibecode-starters/vue/**/*",
+      "./vibecode-starters/hono-nodejs-starter/**/*",
+      "./vibecode-starters/angular/**/*",
+    ],
+  },
   images: {
     remotePatterns: [
       {
