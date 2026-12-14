@@ -5,7 +5,8 @@ import { githubImportSchema, validateRequestBody } from "@/lib/validations";
 import { headers } from "next/headers";
 import { NextRequest } from "next/server";
 import {
-  fetchDirectoryTree,
+  detectTemplate,
+  fetchRepositoryTree,
   fetchGitHub,
   getGitHubToken,
   parseRepo,
@@ -77,14 +78,22 @@ export async function POST(request: NextRequest) {
     const repoData = (await repoRes.json()) as {
       name: string;
       description?: string | null;
+      default_branch: string;
     };
 
-    // Build template structure from contents API
-    const templateJson = await fetchDirectoryTree(
+    const { tree: templateJson, skipped } = await fetchRepositoryTree(
       accessToken,
       parsed.owner,
-      parsed.repo
+      parsed.repo,
+      repoData.default_branch
     );
+
+    if (templateJson.items.length === 0) {
+      return Response.json(
+        { error: "Repository has no importable text files" },
+        { status: 400 }
+      );
+    }
 
     // Create playground in database
     const playground = await db.playground.create({
@@ -93,7 +102,7 @@ export async function POST(request: NextRequest) {
         description:
           repoData.description ||
           `Imported from ${parsed.owner}/${parsed.repo}`,
-        template: "REACT",
+        template: detectTemplate(templateJson),
         userId,
         templateFiles: {
           create: {
@@ -103,7 +112,11 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return Response.json({ success: true, playgroundId: playground.id });
+    return Response.json({
+      success: true,
+      playgroundId: playground.id,
+      skippedFiles: skipped,
+    });
   } catch (error) {
     console.error("GitHub import failed:", error);
     return Response.json({ error: "Import failed" }, { status: 500 });

@@ -36,7 +36,7 @@ export default async function proxy(req: NextRequest) {
     }
 
     if (!isLoggedIn && !isPublicRoute) {
-      return NextResponse.redirect(new URL("/auth/sign-in", nextUrl));
+      return unauthenticated(req);
     }
 
     return NextResponse.next();
@@ -45,8 +45,18 @@ export default async function proxy(req: NextRequest) {
     if (publicRoutes.includes(nextUrl.pathname)) {
       return NextResponse.next();
     }
-    return NextResponse.redirect(new URL("/auth/sign-in", nextUrl));
+    return unauthenticated(req);
   }
+}
+
+/**
+ * API callers get a 401 JSON error they can handle; pages redirect to sign-in.
+ */
+function unauthenticated(req: NextRequest) {
+  if (req.nextUrl.pathname.startsWith("/api/")) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  return NextResponse.redirect(new URL("/auth/sign-in", req.nextUrl));
 }
 
 export const config = {

@@ -31,6 +31,7 @@ interface GitHubReposResponse {
 interface GitHubImportResponse {
   success: boolean;
   playgroundId: string;
+  skippedFiles?: number;
 }
 
 // ============================================
@@ -120,7 +121,11 @@ export function useImportGitHubRepoMutation(options?: {
       toast.error(err.message || "Failed to import repository");
     },
     onSuccess: (data) => {
-      toast.success("Repository imported successfully");
+      toast.success(
+        data.skippedFiles
+          ? `Repository imported (${data.skippedFiles} binary, large or build files skipped)`
+          : "Repository imported successfully"
+      );
       // Invalidate projects to show the new import
       queryClient.invalidateQueries({ queryKey: ["projects"] });
 
