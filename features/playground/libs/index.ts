@@ -1,84 +1,80 @@
-import { TemplateFile, TemplateFolder } from "./path-to-json";
+import type { TemplateFile, TemplateFolder } from "../types";
 
-export function findFilePath(
-  file: TemplateFile,
-  folder: TemplateFolder,
-  pathSoFar: string[] = []
-): string | null {
-  for (const item of folder.items) {
-    if ("folderName" in item) {
-      const res = findFilePath(file, item, [...pathSoFar, item.folderName]);
-      if (res) return res;
-    } else {
-      if (
-        item.filename === file.filename &&
-        item.fileExtension === file.fileExtension
-      ) {
-        return [
-          ...pathSoFar,
-          item.filename + (item.fileExtension ? "." + item.fileExtension : ""),
-        ].join("/");
-      }
-    }
-  }
-  return null;
-}
-
-
-export async function longPoll<T>(
-  url: string,
-  options: RequestInit,
-  checkCondition: (response: T) => boolean,
-  interval: number = 1000, // Poll every 1 second
-  timeout: number = 10000 // Timeout after 10 seconds
-): Promise<T> {
-  const startTime = Date.now();
-
-  while (true) {
-    try {
-      const response = await fetch(url, options);
-      if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`);
-      }
-
-      const data: T = await response.json();
-
-      // Check if the condition is met
-      if (checkCondition(data)) {
-        return data;
-      }
-
-      // Check if the timeout has been reached
-      if (Date.now() - startTime >= timeout) {
-        throw new Error("Long polling timed out");
-      }
-
-      // Wait for the specified interval before the next poll
-      await new Promise((resolve) => setTimeout(resolve, interval));
-    } catch (error) {
-      console.error("Error during long polling:", error);
-      throw error;
-    }
-  }
-}
-
-  // Helper function to generate unique file ID
 /**
- * Generates a unique file ID based on file location in folder structure
- * @param file The template file
- * @param rootFolder The root template folder containing all files
- * @returns A unique file identifier including full path
+ * File name with extension, e.g. "index.ts" or "Dockerfile".
  */
-export const generateFileId = (file: TemplateFile, rootFolder: TemplateFolder): string => {
-  // Find the file's path in the folder structure
-  const path = findFilePath(file, rootFolder)?.replace(/^\/+/, '') || '';
-  
-  // Handle empty/undefined file extension
+export function getFileName(file: Pick<TemplateFile, "filename" | "fileExtension">): string {
   const extension = file.fileExtension?.trim();
-  const extensionSuffix = extension ? `.${extension}` : '';
+  return extension ? `${file.filename}.${extension}` : file.filename;
+}
 
-  // Combine path and filename
-  return path
-    ? `${path}/${file.filename}${extensionSuffix}`
-    : `${file.filename}${extensionSuffix}`;
+/**
+ * Join path segments, ignoring empty ones and stray slashes.
+ */
+export function joinPath(...parts: string[]): string {
+  return parts
+    .flatMap((part) => part.split("/"))
+    .filter(Boolean)
+    .join("/");
+}
+
+/**
+ * The file's path relative to the project root, e.g. "src/app/page.tsx".
+ * This is also the file's ID in the editor: two files can share a name, but
+ * never a path.
+ */
+export function getFilePath(
+  file: Pick<TemplateFile, "filename" | "fileExtension">,
+  parentPath: string
+): string {
+  return joinPath(parentPath, getFileName(file));
+}
+
+/**
+ * Find the folder at `folderPath` (relative to the root). Returns null if any
+ * segment doesn't exist.
+ */
+export function findFolder(
+  root: TemplateFolder,
+  folderPath: string
+): TemplateFolder | null {
+  let current: TemplateFolder = root;
+  for (const part of folderPath.split("/").filter(Boolean)) {
+    const next = current.items.find(
+      (item): item is TemplateFolder =>
+        "folderName" in item && item.folderName === part
+    );
+    if (!next) return null;
+    current = next;
+  }
+  return current;
+}
+
+/**
+ * Find the file at `filePath` (relative to the root).
+ */
+export function findFileByPath(
+  root: TemplateFolder,
+  filePath: string
+): TemplateFile | null {
+  const parts = filePath.split("/").filter(Boolean);
+  const name = parts.pop();
+  if (!name) return null;
+  const folder = findFolder(root, parts.join("/"));
+  if (!folder) return null;
+  return (
+    folder.items.find(
+      (item): item is TemplateFile =>
+        "filename" in item && getFileName(item) === name
+    ) ?? null
+  );
+}
+
+/**
+ * Whether `folder` already has a direct child with this name (file or folder).
+ */
+export function hasChildNamed(folder: TemplateFolder, name: string): boolean {
+  return folder.items.some((item) =>
+    "folderName" in item ? item.folderName === name : getFileName(item) === name
+  );
 }

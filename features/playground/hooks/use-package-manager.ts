@@ -2,7 +2,9 @@ import { useState, useCallback, useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { WebContainer } from "@webcontainer/api";
-import { TemplateFolder, TemplateItem } from "../types";
+import { TemplateFolder } from "../types";
+import { findFileByPath } from "../libs";
+import { useFileExplorer } from "./use-file-explorer";
 import { searchNpmPackages, NpmPackage } from "@/lib/api/npm";
 
 export interface InstalledPackage {
@@ -22,20 +24,8 @@ interface UsePackageManagerProps {
 function getInstalledPackages(templateData: TemplateFolder | null): InstalledPackage[] {
   if (!templateData) return [];
 
-  // Find package.json file
-  const findPackageJson = (items: TemplateFolder["items"]): string | null => {
-    for (const item of items) {
-      if ("folderName" in item) {
-        const found = findPackageJson(item.items);
-        if (found) return found;
-      } else if (item.filename === "package" && item.fileExtension === "json") {
-        return item.content;
-      }
-    }
-    return null;
-  };
-
-  const packageJsonContent = findPackageJson(templateData.items);
+  // The project's own dependencies live in the root package.json
+  const packageJsonContent = findFileByPath(templateData, "package.json")?.content;
   if (!packageJsonContent) return [];
 
   try {
@@ -99,50 +89,50 @@ export function usePackageManager({
     [installedPackages]
   );
 
-  // Helper to update package.json in templateData and return the updated data
+  // Copy the root package.json from the WebContainer into the project,
+  // persist it, and return the updated project
   const syncPackageJson = async (): Promise<TemplateFolder | null> => {
-    if (!webContainerInstance || !templateData) {
+    // The explorer store holds the most recent project state
+    const explorer = useFileExplorer.getState();
+    const currentData = explorer.templateData ?? templateData;
+    if (!webContainerInstance || !currentData) {
       return null;
     }
 
     try {
-      // Read the updated package.json from WebContainer
       const packageJsonContent = await webContainerInstance.fs.readFile(
         "/package.json",
         "utf-8"
       );
 
-      // Update the package.json in templateData
-      const updatePackageJson = (items: TemplateItem[]): TemplateItem[] => {
-        return items.map((item) => {
-          if ("folderName" in item) {
-            return {
-              ...item,
-              items: updatePackageJson(item.items),
-            };
-          } else if (item.filename === "package" && item.fileExtension === "json") {
-            return {
-              ...item,
-              content: packageJsonContent,
-            };
-          }
-          return item;
-        });
-      };
+      const updatedTemplateData = JSON.parse(
+        JSON.stringify(currentData)
+      ) as TemplateFolder;
+      // Only the root package.json; nested ones (e.g. in a monorepo) are untouched
+      const packageJson = findFileByPath(updatedTemplateData, "package.json");
+      if (!packageJson) {
+        return null;
+      }
+      packageJson.content = packageJsonContent;
 
-      const updatedTemplateData: TemplateFolder = {
-        ...templateData,
-        items: updatePackageJson(templateData.items),
-      };
-
-      // Save to database if callback provided
       if (saveTemplateData) {
         await saveTemplateData(updatedTemplateData);
       }
 
+      // Refresh an open package.json tab so saving it later doesn't undo the
+      // install. Leave it alone if the user has unsaved edits in it.
+      explorer.setOpenFiles(
+        useFileExplorer.getState().openFiles.map((f) =>
+          f.id === "package.json" && !f.hasUnsavedChanges
+            ? { ...f, content: packageJsonContent, originalContent: packageJsonContent }
+            : f
+        )
+      );
+
       return updatedTemplateData;
     } catch (error) {
       console.error("Failed to sync package.json:", error);
+      toast.error("Package changed, but package.json could not be saved");
       return null;
     }
   };

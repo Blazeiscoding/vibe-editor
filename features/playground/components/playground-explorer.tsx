@@ -28,14 +28,16 @@ import { Button } from "@/components/ui/button"
 import { InputDialog, InputDialogMode } from "./dialogs/input-dialog"
 import { DeleteDialog } from "./dialogs/delete-dialog"
 import { TemplateFile, TemplateFolder } from "../types"
+import { getFileName, getFilePath } from "../libs"
 
 // Union type for items in the file system
 type TemplateItem = TemplateFile | TemplateFolder
 
 interface TemplateFileTreeProps {
   data: TemplateItem
-  onFileSelect?: (file: TemplateFile) => void
-  selectedFile?: TemplateFile
+  onFileSelect?: (file: TemplateFile, parentPath: string) => void
+  /** Path of the active file relative to the project root */
+  selectedFileId?: string | null
   title?: string
   onAddFile?: (file: TemplateFile, parentPath: string) => void
   onAddFolder?: (folder: TemplateFolder, parentPath: string) => void
@@ -48,7 +50,7 @@ interface TemplateFileTreeProps {
 export function TemplateFileTree({
   data,
   onFileSelect,
-  selectedFile,
+  selectedFileId,
   title = "Files Explorer",
   onAddFile,
   onAddFolder,
@@ -105,7 +107,7 @@ export function TemplateFileTree({
                     key={index}
                     item={child}
                     onFileSelect={onFileSelect}
-                    selectedFile={selectedFile}
+                    selectedFileId={selectedFileId}
                     level={0}
                     path=""
                     onAddFile={onAddFile}
@@ -120,7 +122,7 @@ export function TemplateFileTree({
                 <TemplateNode
                   item={data}
                   onFileSelect={onFileSelect}
-                  selectedFile={selectedFile}
+                  selectedFileId={selectedFileId}
                   level={0}
                   path=""
                   onAddFile={onAddFile}
@@ -150,8 +152,9 @@ export function TemplateFileTree({
 
 interface TemplateNodeProps {
   item: TemplateItem
-  onFileSelect?: (file: TemplateFile) => void
-  selectedFile?: TemplateFile
+  onFileSelect?: (file: TemplateFile, parentPath: string) => void
+  /** Path of the active file relative to the project root */
+  selectedFileId?: string | null
   level: number
   path?: string
   onAddFile?: (file: TemplateFile, parentPath: string) => void
@@ -165,7 +168,7 @@ interface TemplateNodeProps {
 function TemplateNode({
   item,
   onFileSelect,
-  selectedFile,
+  selectedFileId,
   level,
   path = "",
   onAddFile,
@@ -185,10 +188,9 @@ function TemplateNode({
 
   if (!isFolder) {
     const file = item as TemplateFile
-    const fileName = `${file.filename}.${file.fileExtension}`
+    const fileName = getFileName(file)
 
-    const isSelected =
-      selectedFile && selectedFile.filename === file.filename && selectedFile.fileExtension === file.fileExtension
+    const isSelected = selectedFileId === getFilePath(file, path)
 
     const handleRename = () => setDialogMode("rename-file")
 
@@ -206,7 +208,7 @@ function TemplateNode({
     return (
       <SidebarMenuItem>
         <div className="flex items-center group">
-          <SidebarMenuButton isActive={isSelected} onClick={() => onFileSelect?.(file)} className="flex-1">
+          <SidebarMenuButton isActive={isSelected} onClick={() => onFileSelect?.(file, path)} className="flex-1">
             <File className="h-4 w-4 mr-2 shrink-0" />
             <span>{fileName}</span>
           </SidebarMenuButton>
@@ -343,7 +345,7 @@ function TemplateNode({
                   key={index}
                   item={childItem}
                   onFileSelect={onFileSelect}
-                  selectedFile={selectedFile}
+                  selectedFileId={selectedFileId}
                   level={level + 1}
                   path={currentPath}
                   onAddFile={onAddFile}

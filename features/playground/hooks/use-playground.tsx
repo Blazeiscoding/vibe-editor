@@ -53,7 +53,6 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
         );
         if (parsedContent) {
           setTemplateData(parsedContent);
-          toast.success("Playground loaded successfully");
           return;
         }
       }
@@ -77,7 +76,6 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
         );
       }
 
-      toast.success("Template loaded successfully");
     } catch (err) {
       log.error("Error loading playground", { error: err });
       setError("Failed to load playground data");
@@ -89,13 +87,12 @@ export const usePlayground = (id: string): UsePlaygroundReturn => {
 
   const saveTemplateData = useCallback(
     async (data: TemplateFolder) => {
+      // Callers show their own success/error messages
       try {
         await SaveUpdatedCode(id, data);
         setTemplateData(data);
-        toast.success("Changes saved successfully");
       } catch (err) {
         log.error("Error saving template data", { error: err });
-        toast.error("Failed to save changes");
         throw err;
       }
     },

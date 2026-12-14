@@ -52,8 +52,8 @@ import { usePlayground } from "@/features/playground/hooks/use-playground";
 import { useAISuggestions } from "@/features/playground/hooks/use-ai-suggestion";
 import { useWebContainer } from "@/features/webcontainers/hooks/useWebContainer";
 import { SaveUpdatedCode } from "@/features/playground/actions";
-import { TemplateFile, TemplateFolder, TemplateItem } from "@/features/playground/types";
-import { findFilePath } from "@/features/playground/libs";
+import { TemplateFile, TemplateFolder } from "@/features/playground/types";
+import { findFileByPath, getFileName } from "@/features/playground/libs";
 import { ConfirmationDialog } from "@/features/playground/components/dialogs/conformation-dialog";
 import { LoadingStep } from "@/features/playground/components/loadingStep";
 // Lazy load modals since they aren't needed on initial render
@@ -173,16 +173,16 @@ const MainPlaygroundPage: React.FC = () => {
 
   const wrappedHandleDeleteFile = useCallback(
     (file: TemplateFile, parentPath: string) => {
-      return handleDeleteFile(file, parentPath);
+      return handleDeleteFile(file, parentPath, instance);
     },
-    [handleDeleteFile]
+    [handleDeleteFile, instance]
   );
 
   const wrappedHandleDeleteFolder = useCallback(
     (folder: TemplateFolder, parentPath: string) => {
-      return handleDeleteFolder(folder, parentPath);
+      return handleDeleteFolder(folder, parentPath, instance);
     },
-    [handleDeleteFolder]
+    [handleDeleteFolder, instance]
   );
 
   const wrappedHandleRenameFile = useCallback(
@@ -196,10 +196,11 @@ const MainPlaygroundPage: React.FC = () => {
         file,
         newFilename,
         newExtension,
-        parentPath
+        parentPath,
+        instance
       );
     },
-    [handleRenameFile]
+    [handleRenameFile, instance]
   );
 
   const wrappedHandleRenameFolder = useCallback(
@@ -207,134 +208,136 @@ const MainPlaygroundPage: React.FC = () => {
       return handleRenameFolder(
         folder,
         newFolderName,
-        parentPath
+        parentPath,
+        instance
       );
     },
-    [handleRenameFolder]
+    [handleRenameFolder, instance]
   );
 
   const activeFile = openFiles.find((file) => file.id === activeFileId);
   const hasUnsavedChanges = openFiles.some((file) => file.hasUnsavedChanges);
 
-  const handleFileSelect = (file: TemplateFile) => {
-    openFile(file);
+  const handleFileSelect = (file: TemplateFile, parentPath: string) => {
+    openFile(file, parentPath);
   };
+
+  /**
+   * Save one or more open files in a single update, so saving several files
+   * at once can't overwrite each other's changes.
+   */
+  const saveFiles = useCallback(
+    async (fileIds: string[]) => {
+      const { openFiles: currentOpenFiles, templateData: latestTemplateData } =
+        useFileExplorer.getState();
+      if (!latestTemplateData) return;
+
+      const filesToSave = currentOpenFiles.filter((f) =>
+        fileIds.includes(f.id)
+      );
+      if (filesToSave.length === 0) return;
+
+      // Apply every change to one copy of the project (clone for immutability)
+      const updatedTemplateData = JSON.parse(
+        JSON.stringify(latestTemplateData)
+      ) as TemplateFolder;
+      for (const file of filesToSave) {
+        // An open file's ID is its path relative to the project root
+        const target = findFileByPath(updatedTemplateData, file.id);
+        if (!target) {
+          toast.error(`Could not find file: ${file.id}`);
+          return;
+        }
+        target.content = file.content;
+      }
+
+      const label =
+        filesToSave.length === 1
+          ? getFileName(filesToSave[0])
+          : `${filesToSave.length} files`;
+
+      try {
+        // Persist first: the saved project is the source of truth
+        await saveTemplateData(updatedTemplateData);
+      } catch (error) {
+        console.error("Error saving files:", error);
+        toast.error(`Failed to save ${label}`);
+        return;
+      }
+
+      setTemplateData(updatedTemplateData);
+      toast.success(`Saved ${label}`);
+
+      // Mark saved, comparing against the content we actually saved in case
+      // the user kept typing while the request was in flight
+      const savedContent = new Map(filesToSave.map((f) => [f.id, f.content]));
+      setOpenFiles(
+        useFileExplorer.getState().openFiles.map((f) => {
+          const saved = savedContent.get(f.id);
+          return saved === undefined
+            ? f
+            : {
+                ...f,
+                originalContent: saved,
+                hasUnsavedChanges: f.content !== saved,
+              };
+        })
+      );
+
+      // Mirror into the running preview; it may still be booting
+      if (instance) {
+        try {
+          for (const file of filesToSave) {
+            await writeFileSync(file.id, file.content);
+            lastSyncedContent.current.set(file.id, file.content);
+          }
+        } catch (error) {
+          console.error("Error syncing files to WebContainer:", error);
+          toast.warning("Saved, but the preview could not be updated");
+        }
+      }
+    },
+    [instance, writeFileSync, saveTemplateData, setTemplateData, setOpenFiles]
+  );
 
   const handleSave = useCallback(
     async (fileId?: string) => {
       const targetFileId = fileId || activeFileId;
       if (!targetFileId) return;
-
-      const fileToSave = openFiles.find((f) => f.id === targetFileId);
-      if (!fileToSave) return;
-
-      const latestTemplateData = useFileExplorer.getState().templateData;
-      if (!latestTemplateData) return;
-
-      try {
-        const filePath = findFilePath(fileToSave, latestTemplateData);
-        if (!filePath) {
-          toast.error(
-            `Could not find path for file: ${fileToSave.filename}.${fileToSave.fileExtension}`
-          );
-          return;
-        }
-
-        // Update file content in template data (clone for immutability)
-        const updatedTemplateData = JSON.parse(
-          JSON.stringify(latestTemplateData)
-        );
-        const updateFileContent = (items: TemplateItem[]): TemplateItem[] =>
-          items.map((item) => {
-            if ("folderName" in item) {
-              return { ...item, items: updateFileContent(item.items) };
-            } else if (
-              item.filename === fileToSave.filename &&
-              item.fileExtension === fileToSave.fileExtension
-            ) {
-              return { ...item, content: fileToSave.content };
-            }
-            return item;
-          });
-        updatedTemplateData.items = updateFileContent(
-          updatedTemplateData.items
-        );
-
-        // Sync with WebContainer
-        if (writeFileSync) {
-          await writeFileSync(filePath, fileToSave.content);
-          lastSyncedContent.current.set(fileToSave.id, fileToSave.content);
-          if (instance && instance.fs) {
-            await instance.fs.writeFile(filePath, fileToSave.content);
-          }
-        }
-
-        // Use saveTemplateData to persist changes
-        await saveTemplateData(updatedTemplateData);
-        setTemplateData(updatedTemplateData);
-
-        // Update open files
-        const updatedOpenFiles = openFiles.map((f) =>
-          f.id === targetFileId
-            ? {
-                ...f,
-                content: fileToSave.content,
-                originalContent: fileToSave.content,
-                hasUnsavedChanges: false,
-              }
-            : f
-        );
-        setOpenFiles(updatedOpenFiles);
-
-        toast.success(
-          `Saved ${fileToSave.filename}.${fileToSave.fileExtension}`
-        );
-      } catch (error) {
-        console.error("Error saving file:", error);
-        toast.error(
-          `Failed to save ${fileToSave.filename}.${fileToSave.fileExtension}`
-        );
-        throw error;
-      }
+      await saveFiles([targetFileId]);
     },
-    [
-      activeFileId,
-      openFiles,
-      writeFileSync,
-      instance,
-      saveTemplateData,
-      setTemplateData,
-      setOpenFiles,
-    ]
+    [activeFileId, saveFiles]
   );
 
-  const handleSaveAll = async () => {
-    const unsavedFiles = openFiles.filter((f) => f.hasUnsavedChanges);
+  const handleSaveAll = useCallback(async () => {
+    const unsavedIds = useFileExplorer
+      .getState()
+      .openFiles.filter((f) => f.hasUnsavedChanges)
+      .map((f) => f.id);
 
-    if (unsavedFiles.length === 0) {
+    if (unsavedIds.length === 0) {
       toast.info("No unsaved changes");
       return;
     }
 
-    try {
-      await Promise.all(unsavedFiles.map((f) => handleSave(f.id)));
-      toast.success(`Saved ${unsavedFiles.length} file(s)`);
-    } catch (error) {
-      toast.error("Failed to save some files");
-    }
-  };
+    await saveFiles(unsavedIds);
+  }, [saveFiles]);
 
-  // Add event to save file by click ctrl + s
+  // Ctrl/Cmd+S saves the active file, Ctrl/Cmd+Shift+S saves all
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === "s") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        handleSave();
+        if (e.shiftKey) {
+          handleSaveAll();
+        } else {
+          handleSave();
+        }
       }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [handleSave]);
+  }, [handleSave, handleSaveAll]);
 
   // Error state
   if (error) {
@@ -399,7 +402,7 @@ const MainPlaygroundPage: React.FC = () => {
         <TemplateFileTree
           data={templateData}
           onFileSelect={handleFileSelect}
-          selectedFile={activeFile}
+          selectedFileId={activeFileId}
           title="File Explorer"
           onAddFile={wrappedHandleAddFile}
           onAddFolder={wrappedHandleAddFolder}
