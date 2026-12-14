@@ -21,7 +21,8 @@ Vibe Editor is a browser-based coding workspace built with Next.js App Router, M
 
 ## Important Behavior Notes
 
-- Auth is enforced for all app routes except `/auth/sign-in` (see `proxy.ts` + `routes.ts`).
+- Auth is enforced for all app routes except `/auth/sign-in` and `/api/health` (see `proxy.ts` + `routes.ts`). Signed-out API requests get a `401` JSON error; pages redirect to sign-in.
+- Editor settings (font size, tab size, theme, minimap, word wrap, auto-save) apply in the playground. The `notifications` setting is stored but not used yet.
 - AI suggestion API (`/api/code-suggestion`) is currently a stub and returns no suggestion until an LLM provider is integrated.
 - Rate limiting is in-memory (`lib/rate-limit.ts`) and resets on server restart.
 
