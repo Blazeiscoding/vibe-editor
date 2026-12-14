@@ -56,6 +56,7 @@ import { TemplateFile, TemplateFolder } from "@/features/playground/types";
 import { findFileByPath, getFileName } from "@/features/playground/libs";
 import { ConfirmationDialog } from "@/features/playground/components/dialogs/conformation-dialog";
 import { LoadingStep } from "@/features/playground/components/loadingStep";
+import { useSettingsQuery } from "@/hooks/queries/use-settings";
 // Lazy load modals since they aren't needed on initial render
 const PackageManagerModal = dynamic(
   () =>
@@ -84,6 +85,8 @@ const DeployModal = dynamic(
     loading: () => null,
   }
 );
+
+const AUTO_SAVE_DELAY_MS = 1500;
 
 const MainPlaygroundPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
@@ -222,12 +225,15 @@ const MainPlaygroundPage: React.FC = () => {
     openFile(file, parentPath);
   };
 
+  // Saves run one at a time so an older save can never land after a newer one
+  const saveQueue = useRef<Promise<void>>(Promise.resolve());
+
   /**
    * Save one or more open files in a single update, so saving several files
    * at once can't overwrite each other's changes.
    */
-  const saveFiles = useCallback(
-    async (fileIds: string[]) => {
+  const saveFilesNow = useCallback(
+    async (fileIds: string[], { silent = false }: { silent?: boolean } = {}) => {
       const { openFiles: currentOpenFiles, templateData: latestTemplateData } =
         useFileExplorer.getState();
       if (!latestTemplateData) return;
@@ -266,7 +272,7 @@ const MainPlaygroundPage: React.FC = () => {
       }
 
       setTemplateData(updatedTemplateData);
-      toast.success(`Saved ${label}`);
+      if (!silent) toast.success(`Saved ${label}`);
 
       // Mark saved, comparing against the content we actually saved in case
       // the user kept typing while the request was in flight
@@ -300,6 +306,15 @@ const MainPlaygroundPage: React.FC = () => {
     [instance, writeFileSync, saveTemplateData, setTemplateData, setOpenFiles]
   );
 
+  const saveFiles = useCallback(
+    (fileIds: string[], options?: { silent?: boolean }) => {
+      const next = saveQueue.current.then(() => saveFilesNow(fileIds, options));
+      saveQueue.current = next.catch(() => {});
+      return next;
+    },
+    [saveFilesNow]
+  );
+
   const handleSave = useCallback(
     async (fileId?: string) => {
       const targetFileId = fileId || activeFileId;
@@ -322,6 +337,22 @@ const MainPlaygroundPage: React.FC = () => {
 
     await saveFiles(unsavedIds);
   }, [saveFiles]);
+
+  // Auto-save (user setting): save edited files shortly after typing stops
+  const { data: settings } = useSettingsQuery();
+  const autoSaveEnabled = settings?.autoSave === true;
+  React.useEffect(() => {
+    if (!autoSaveEnabled) return;
+    const unsavedIds = openFiles
+      .filter((f) => f.hasUnsavedChanges)
+      .map((f) => f.id);
+    if (unsavedIds.length === 0) return;
+
+    const timer = setTimeout(() => {
+      saveFiles(unsavedIds, { silent: true });
+    }, AUTO_SAVE_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [autoSaveEnabled, openFiles, saveFiles]);
 
   // Ctrl/Cmd+S saves the active file, Ctrl/Cmd+Shift+S saves all
   React.useEffect(() => {
@@ -424,7 +455,11 @@ const MainPlaygroundPage: React.FC = () => {
                 </h1>
                 <p className="text-xs text-muted-foreground">
                   {openFiles.length} file(s) open
-                  {hasUnsavedChanges && " • Unsaved changes"}
+                  {hasUnsavedChanges
+                    ? " • Unsaved changes"
+                    : autoSaveEnabled
+                      ? " • Auto-save on"
+                      : ""}
                 </p>
               </div>
 

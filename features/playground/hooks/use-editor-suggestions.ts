@@ -1,6 +1,6 @@
 import { useRef, useCallback, useEffect, useState } from "react";
 import type { TemplateFile } from "@/features/playground/libs/path-to-json";
-import { getEditorLanguage, configureMonaco, defaultEditorOptions } from "@/features/playground/libs/editor-config";
+import { getEditorLanguage } from "@/features/playground/libs/editor-config";
 import type {
   MonacoEditorInstance,
   MonacoNamespace,
@@ -354,8 +354,9 @@ export const useEditorSuggestions = ({
     editorRef.current = editor;
     monacoRef.current = monaco;
 
+    // Base options (including the user's settings) come from the editor's
+    // `options` prop; only add the suggestion-specific ones here.
     editor.updateOptions({
-      ...defaultEditorOptions,
       // Enable inline suggestions but with specific settings to prevent conflicts
       inlineSuggest: {
         enabled: true,
@@ -377,8 +378,6 @@ export const useEditorSuggestions = ({
       // Smooth cursor
       cursorSmoothCaretAnimation: "on",
     });
-
-    configureMonaco(monaco);
 
     // Keyboard shortcuts
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Space, () => {

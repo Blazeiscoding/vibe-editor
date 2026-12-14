@@ -219,9 +219,8 @@ export const configureMonaco = (monaco: Monaco) => {
     },
   });
 
-  // Set the theme
-  monaco.editor.setTheme("modern-dark");
-  
+  // The active theme is chosen by the editor's `theme` prop (user setting)
+
   // Configure additional editor settings
   monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({
     noSemanticValidation: false,
@@ -366,4 +365,51 @@ export const defaultEditorOptions: import('monaco-editor').editor.IStandaloneEdi
   stickyScroll: {
     enabled: true
   }
+};
+
+/**
+ * Editor preferences a user can change on the Settings page.
+ */
+export interface EditorPreferences {
+  editorFontSize: number;
+  editorTabSize: number;
+  editorTheme: string;
+  minimap: boolean;
+  wordWrap: "off" | "on" | "wordWrapColumn";
+}
+
+/**
+ * Map the saved theme setting to a Monaco theme name. "vs-dark" uses the
+ * app's own dark theme; "vs-light" is Monaco's "vs".
+ */
+export const resolveEditorTheme = (theme: string | undefined): string => {
+  switch (theme) {
+    case "vs-light":
+    case "vs":
+      return "vs";
+    case "hc-black":
+    case "hc-light":
+      return theme;
+    default:
+      return "modern-dark";
+  }
+};
+
+/**
+ * Default editor options with the user's preferences applied.
+ */
+export const buildEditorOptions = (
+  preferences: EditorPreferences | undefined
+): import('monaco-editor').editor.IStandaloneEditorConstructionOptions => {
+  if (!preferences) return defaultEditorOptions;
+  return {
+    ...defaultEditorOptions,
+    fontSize: preferences.editorFontSize,
+    tabSize: preferences.editorTabSize,
+    minimap: {
+      ...defaultEditorOptions.minimap,
+      enabled: preferences.minimap,
+    },
+    wordWrap: preferences.wordWrap,
+  };
 };

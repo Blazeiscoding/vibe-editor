@@ -1,12 +1,15 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import type * as Monaco from "monaco-editor";
 
 import {
-  defaultEditorOptions,
+  buildEditorOptions,
+  configureMonaco,
   getEditorLanguage,
+  resolveEditorTheme,
 } from "@/features/playground/libs/editor-config";
+import { useSettingsQuery } from "@/hooks/queries/use-settings";
+import { useMemo } from "react";
 import type { TemplateFile } from "@/features/playground/libs/path-to-json";
 import { useEditorSuggestions } from "@/features/playground/hooks/use-editor-suggestions";
 import type { MonacoEditorInstance, MonacoNamespace } from "@/types/monaco";
@@ -42,6 +45,9 @@ export const PlaygroundEditor = ({
   onRejectSuggestion,
   onTriggerSuggestion,
 }: PlaygroundEditorProps) => {
+  const { data: settings } = useSettingsQuery();
+  const editorOptions = useMemo(() => buildEditorOptions(settings), [settings]);
+
   const { handleEditorDidMount, hasCurrentSuggestion } = useEditorSuggestions({
     activeFile,
     suggestion,
@@ -66,13 +72,15 @@ export const PlaygroundEditor = ({
         height="100%"
         value={content}
         onChange={(value: string | undefined) => onContentChange(value || "")}
+        beforeMount={configureMonaco}
         onMount={handleEditorDidMount}
+        theme={resolveEditorTheme(settings?.editorTheme)}
         language={
           activeFile
             ? getEditorLanguage(activeFile.fileExtension || "")
             : "plaintext"
         }
-        options={defaultEditorOptions as Monaco.editor.IStandaloneEditorConstructionOptions}
+        options={editorOptions}
       />
     </div>
   );
